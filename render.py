@@ -371,6 +371,87 @@ def make_vignette():
     return Image.fromarray(arr, "RGBA")
 
 
+
+RESULT_COL = {"dogru": (22, 163, 74), "yanlis": (220, 38, 38), "dikkat": (234, 179, 8)}
+RESULT_EMO = {"dogru": "✅", "yanlis": "❌", "dikkat": "⚠️"}
+PANEL_W, PANEL_H = 940, 610
+
+
+def clip_text(txt, n):
+    txt = " ".join(str(txt).split())
+    return txt if len(txt) <= n else txt[: n - 1].rstrip() + "…"
+
+
+def make_panel(accent):
+    im = Image.new("RGBA", (PANEL_W, PANEL_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, PANEL_W - 1, PANEL_H - 1], radius=48, fill=(15, 23, 42, 228),
+                        outline=(255, 255, 255, 70), width=3)
+    d.line([(0, 88), (PANEL_W, 88)], fill=(255, 255, 255, 40), width=2)
+    d.ellipse([34, 22, 78, 66], fill=accent + (255,))
+    d.rounded_rectangle([44, 34, 68, 52], radius=6, fill=(15, 23, 42, 255))
+    d.text((98, 26), "Yapay Zeka Sohbeti", font=font(34), fill=(203, 213, 225, 255))
+    for k in range(3):
+        d.ellipse([PANEL_W - 130 + k * 36, 36, PANEL_W - 112 + k * 36, 54], fill=(148, 163, 184, 255))
+    return im
+
+
+def make_ornek(orn, pal):
+    soru = clip_text(orn.get("soru", ""), 70)
+    cevap = clip_text(orn.get("cevap", ""), 120)
+    sonuc = (orn.get("sonuc") or "dikkat").lower()
+    if sonuc not in RESULT_COL:
+        sonuc = "dikkat"
+    f = font(40)
+    lu = wrap(_TMPD, soru, f, 560)[:2]
+    la = wrap(_TMPD, cevap, f, 690)[:4]
+    bwu = int(max(_TMPD.textlength(l, font=f) for l in lu)) + 56
+    bwa = int(max(_TMPD.textlength(l, font=f) for l in la)) + 56
+    bhu, bha = len(lu) * 52 + 40, len(la) * 52 + 40
+    ub = Image.new("RGBA", (bwu, bhu), (0, 0, 0, 0))
+    ImageDraw.Draw(ub).rounded_rectangle([0, 0, bwu - 1, bhu - 1], radius=34, fill=pal[2] + (255,))
+    ab = Image.new("RGBA", (bwa, bha), (0, 0, 0, 0))
+    ImageDraw.Draw(ab).rounded_rectangle([0, 0, bwa - 1, bha - 1], radius=34, fill=(51, 65, 85, 255))
+    return {
+        "panel": make_panel(pal[2]), "lu": lu, "la": la, "ub": ub, "ab": ab, "sonuc": sonuc,
+        "ux": PANEL_W - 36 - bwu, "uy": 122, "ax": 36, "ay": 122 + bhu + 38,
+        "nu": sum(len(l) + 1 for l in lu), "na": sum(len(l) + 1 for l in la),
+    }
+
+
+def typed_bubble(bg, lines, n, col, border=None):
+    b = bg.copy()
+    d = ImageDraw.Draw(b)
+    if border:
+        d.rounded_rectangle([0, 0, b.width - 1, b.height - 1], radius=34, outline=border + (255,), width=7)
+    left = n
+    for li, line in enumerate(lines):
+        if left <= 0:
+            break
+        d.text((28, 20 + li * 52), line[:left], font=font(40), fill=col)
+        left -= len(line) + 1
+    return b
+
+
+def make_dots(w=W + 60, h=H + 60):
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for y in range(0, h, 60):
+        for x in range(0, w, 60):
+            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 255, 255, 30))
+    return im
+
+
+def make_float_bubble(txt, w, accent):
+    f = font(44)
+    bw = int(_TMPD.textlength(txt, font=f)) + 60
+    im = Image.new("RGBA", (bw, 96), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, bw - 1, 95], radius=44, fill=(255, 255, 255, 60), outline=(255, 255, 255, 110), width=3)
+    d.text((30, 22), txt, font=f, fill=(255, 255, 255, 235))
+    return im
+
+
 def make_card(w, h, radius=64):
     pad = 60
     sh = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
@@ -424,6 +505,13 @@ class Sahne:
         self.pal = PALETTES[i % len(PALETTES)]
         self.dur = 0.0
         pal = self.pal
+        self.ornek = None
+        if tur == "madde":
+            orn = sc.get("ornek")
+            if isinstance(orn, dict) and str(orn.get("soru") or "").strip() and str(orn.get("cevap") or "").strip():
+                self.ornek = make_ornek(orn, pal)
+        self.grid = make_dots()
+        self.floats = [make_float_bubble(t_, 0, pal[2]) for t_ in ("?", "...", "Peki ya?", "!")] if tur == "hook" else []
         self.bg = gradient(pal[0], pal[1], int(W * 1.15), int(H * 1.15))
         rng = np.random.RandomState(i + 5)
         self.bokeh = [(rng.rand(), rng.rand(), 40 + rng.rand() * 110, 0.02 + rng.rand() * 0.05, rng.rand() * 6.28) for _ in range(9)]
@@ -434,7 +522,10 @@ class Sahne:
         if tur in ("hook", "kapanis"):
             self.words, self.th = word_layers(text, 124 if tur == "hook" else 112, 920, (255, 255, 255, 255), stroke=6)
         else:
-            self.words, self.th = word_layers(text, 92, 640, NAVY + (255,), stroke=0)
+            if self.ornek:
+                self.words, self.th = word_layers(text, 80, 600, NAVY + (255,), stroke=0)
+            else:
+                self.words, self.th = word_layers(text, 92, 640, NAVY + (255,), stroke=0)
         sub_font = font(54)
         words = (sc.get("seslendirme") or "").split()
         lines = wrap(_TMPD, " ".join(words), sub_font, 900)
@@ -458,7 +549,7 @@ class Sahne:
         else:
             self.pill = None
         if tur == "madde":
-            self.card = make_card(900, 560)
+            self.card = make_card(900, 330 if self.ornek else 560)
             self.badge_num = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
             bd = ImageDraw.Draw(self.badge_num)
             bd.ellipse([8, 8, 192, 192], fill=pal[2] + (255,), outline=NAVY + (255,), width=8)
@@ -489,6 +580,25 @@ class Sahne:
         self.conf = confetti_params(70, i + 2) if tur == "kapanis" else None
 
 
+    def prep(self):
+        """Sahne süresi bilindikten sonra daktilo zamanlarını hesapla."""
+        if not self.ornek:
+            self.tm = None
+            return
+        o = self.ornek
+        du, da = o["nu"] / 30.0, o["na"] / 36.0
+        gap_d, gap_t, tail = 0.3, 0.7, 0.25
+        u0 = 1.0
+        total = u0 + du + gap_d + gap_t + da + 0.2 + tail
+        f = 1.0
+        if total > self.dur:
+            f = max(0.45, (self.dur - u0 - 0.15) / max(total - u0, 0.1))
+        du, da, gap_d, gap_t = du * f, da * f, gap_d * f, gap_t * f
+        dots = u0 + du + gap_d
+        a0 = dots + gap_t
+        self.tm = {"u0": u0, "du": max(du, 0.2), "dots": dots, "a0": a0, "da": max(da, 0.2), "mark": a0 + da + 0.15}
+
+
 def background(sc, ts, t):
     p = clamp(ts / max(sc.dur, 1.0))
     ww = W * (1.15 - 0.08 * p)
@@ -497,6 +607,7 @@ def background(sc, ts, t):
     x0 = max(0.0, min(bw - ww, (bw - ww) / 2 + math.sin(t * 0.4) * 14))
     y0 = max(0.0, min(bh - hh, (bh - hh) / 2))
     fr = sc.bg.resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + ww, y0 + hh))
+    fr.paste(sc.grid, (-int((t * 14) % 60), -int((t * 9) % 60)), sc.grid)
     d = ImageDraw.Draw(fr, "RGBA")
     for bx, by, rad, spd, ph in sc.bokeh:
         x = bx * W + math.sin(t * spd * 6 + ph) * 60
@@ -514,6 +625,11 @@ def render_scene(sc, ts, t, mouth, sunburst, dots_n):
     ent = ease_out_back(ts / 0.7)
 
     if sc.tur == "hook":
+        for j, (fb, (fx, fy)) in enumerate(zip(sc.floats, ((190, 340), (880, 400), (170, 1380), (900, 1290)))):
+            fa = clamp((ts - 0.2 - j * 0.15) / 0.4)
+            if fa > 0:
+                paste_c(frame, scale_alpha(fb, 0.8 + 0.2 * ease_out_back(fa), fa, math.sin(t * 0.9 + j) * 6),
+                        fx + math.sin(t * 0.8 + j) * 26, fy + math.sin(t * 0.6 + j * 2) * 30)
         draw_rings(frame, 330, 1010, ts / 1.3 if ts < 1.3 else 2)
         draw_words(frame, sc.words, W / 2, 560, ts, 0.05, 0.1, shake=14)
         e = emoji_img(sc.emo, 360)
@@ -522,6 +638,55 @@ def render_scene(sc, ts, t, mouth, sunburst, dots_n):
             paste_c(frame, scale_alpha(e, es, clamp((ts - 0.25) / 0.2), math.sin(t * 3) * 7), 320, 1010 + math.sin(t * 4) * 16)
         rb = robot(t, mouth, pal[2], pal[3] + (255,), mood="surprised", arms="wave", scale=0.9)
         paste_c(frame, rb, 790, 1110 + (1 - ent) * 500)
+
+    elif sc.tur == "madde" and sc.ornek is not None:
+        o, tm = sc.ornek, sc.tm
+        cx = W / 2 + (1 - ease_out_back((ts - 0.05) / 0.65)) * -1300
+        paste_c(frame, sc.card, cx, 440)
+        nb = scale_alpha(sc.badge_num, 0.85 * max(0.05, ease_out_back((ts - 0.35) / 0.5)), 1.0,
+                         (1 - ease_out_cubic((ts - 0.35) / 0.6)) * 360)
+        paste_c(frame, nb, cx - 345, 365)
+        draw_words(frame, sc.words, cx + 30, 445, ts, 0.5, 0.1)
+        cp = clamp((ts - 0.8) / 0.4)
+        if cp > 0:
+            paste_c(frame, scale_alpha(sc.chip, 0.85 * ease_out_back(cp), cp), cx, 578)
+        e = emoji_img(sc.emo, 190)
+        if e is not None:
+            es = max(0.05, ease_out_back((ts - 0.3) / 0.6)) * (1 + 0.05 * math.sin(t * 6))
+            paste_c(frame, scale_alpha(e, es, clamp((ts - 0.25) / 0.2), math.sin(t * 3) * 8), cx + 335, 345 + math.sin(t * 4) * 12)
+        if ts > 0.55:
+            panel = o["panel"].copy()
+            nu = int(clamp((ts - tm["u0"]) / tm["du"]) * o["nu"]) if ts >= tm["u0"] else 0
+            if nu > 0:
+                panel.paste(typed_bubble(o["ub"], o["lu"], nu, NAVY), (o["ux"], o["uy"]), o["ub"])
+            if tm["dots"] <= ts < tm["a0"]:
+                dots = Image.new("RGBA", (170, 84), (0, 0, 0, 0))
+                dd = ImageDraw.Draw(dots)
+                dd.rounded_rectangle([0, 0, 169, 83], radius=34, fill=(51, 65, 85, 255))
+                for k in range(3):
+                    dd.ellipse([40 + k * 36 - 9, 42 - 9 - abs(math.sin(t * 7 + k * 0.9)) * 10,
+                                40 + k * 36 + 9, 42 + 9 - abs(math.sin(t * 7 + k * 0.9)) * 10], fill=(203, 213, 225, 255))
+                panel.paste(dots, (o["ax"], o["ay"]), dots)
+            if ts >= tm["a0"]:
+                na = int(clamp((ts - tm["a0"]) / tm["da"]) * o["na"])
+                border = RESULT_COL[o["sonuc"]] if ts >= tm["mark"] else None
+                panel.paste(typed_bubble(o["ab"], o["la"], na, (255, 255, 255), border), (o["ax"], o["ay"]), o["ab"])
+            pp = ease_out_back((ts - 0.55) / 0.6)
+            paste_c(frame, scale_alpha(panel, max(0.05, pp), clamp((ts - 0.55) / 0.25)), W / 2, 945)
+            mk = ts - tm["mark"]
+            if mk > 0:
+                me = emoji_img(RESULT_EMO[o["sonuc"]], 150)
+                if me is not None:
+                    k = 3.0 - 2.0 * ease_out_cubic(mk / 0.25) if mk < 0.25 else 1.0 + 0.04 * math.sin(t * 7)
+                    sx = math.sin(mk * 80) * 10 * max(0, 1 - mk / 0.3)
+                    mx = 70 + o["ax"] + o["ab"].width - 14 + sx
+                    my = 640 + o["ay"] + o["ab"].height - 6
+                    paste_c(frame, scale_alpha(me, k, clamp(mk / 0.1), -12), mx, my)
+                draw_rings(frame, 70 + o["ax"] + o["ab"].width - 14, 640 + o["ay"] + o["ab"].height - 6, mk / 0.9,
+                           RESULT_COL[o["sonuc"]])
+        rb = robot(t, mouth, pal[2], pal[3] + (255,), mood=("warn" if o["sonuc"] == "yanlis" else "happy"),
+                   arms="point", scale=0.6)
+        paste_c(frame, rb, 880, 1300 + (1 - ent) * 500)
 
     elif sc.tur == "madde":
         card = sc.card
@@ -657,6 +822,12 @@ def build(script, video_id):
             sfx_events += [(s + 0.5, "pop"), (s + 0.9, "ding")]
         scenes.append(Sahne(i, sc, tur, madde_no, n))
         scenes[-1].dur = total / SR
+        scenes[-1].prep()
+        if scenes[-1].ornek:
+            tmx = scenes[-1].tm
+            sfx_events = [e for e in sfx_events if not (abs(e[0] - (s + 0.78)) < 1e-6)]
+            sfx_events += [(s + tmx['dots'], 'pop'),
+                           (s + tmx['mark'], 'ding' if scenes[-1].ornek['sonuc'] == 'dogru' else 'thud')]
         pos += total
     chunks.append(np.zeros(int(0.7 * SR), np.float32))
     voice = np.concatenate(chunks)
